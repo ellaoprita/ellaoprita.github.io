@@ -1,0 +1,10 @@
+stage,clinic,rows_n,missed,eligible,missed_pct
+Checked,All,1170,166,1046,15.87
+Checked,North,390,49,348,14.08
+Checked,South,390,49,345,14.2
+Checked,West,390,68,353,19.26
+Raw,All,1220,190,1088,17.46
+Raw,North,399,52,355,14.65
+Raw,South,406,60,358,16.76
+Raw,Unknown,12,3,12,25.0
+Raw,West,403,75,363,20.66

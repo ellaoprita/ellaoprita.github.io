@@ -1,0 +1,69 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Ella Oprita | Data quality & governance</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1060px;padding:0 5%;font:17px/1.6 system-ui;color:#162f3a;background:#faf9f4}header,section,footer{border-bottom:1px solid #b1c6c2;padding:32px 0}header,.row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px}a,summary,b,small{color:#08665d}small{font:bold 12px monospace;letter-spacing:1.6px}h1,h2{font:normal clamp(38px,6vw,72px)/1.07 Georgia;letter-spacing:-.03em;margin:20px 0}h2{font-size:clamp(29px,4vw,43px)}p{max-width:72ch}summary{cursor:pointer;font-weight:bold}details{margin:18px 0;overflow:auto}article{background:#123b40;color:white;border-radius:16px;padding:clamp(18px,4vw,42px);margin:25px 0}select{font:inherit;padding:8px;border-radius:6px}article small{color:#ace5ce}.track{background:#32545a;height:12px;border-radius:8px;margin:6px 0 20px}.bar{height:100%;border-radius:8px;background:#ffbd8b}#after{background:#8ee4cc}td,th{padding:9px;text-align:left;border-bottom:1px solid #bbccc8}table{border-collapse:collapse;font-size:15px}pre{overflow:auto;background:#e4efea;padding:15px}li{margin:10px 0}footer{font-size:14px}header a{margin-left:10px}details h1{font-size:30px}details h2{font-size:24px}
+</style>
+<header><a href="index.html#projects">← Ella Oprita · Projects</a><nav><a href="#audit">SQL</a><a href="#plan">Governance</a><a href="#report">Reporting</a></nav></header>
+<section><small>IRELAND &nbsp; / &nbsp; DATA QUALITY & GOVERNANCE</small>
+<h1>Can we trust the missed<br>appointment rate?</h1>
+<p>My experience with healthcare records and scheduling taught me to ask what happened before a number reached a report. The three steps in this independent 2026 exercise combine that experience with my Higher Diploma in Data Analytics from Dublin Business School. The sample is separate from the 2025 Clinic Reporting Lab.</p>
+<article id=report><div class=row><small>Q1 2026 &nbsp; / &nbsp; SIMULATED DATA</small><label>Clinic &nbsp;<select id=site><option>All</option><option>North</option><option>South</option><option>West</option></select></label></div>
+<h2>Missed appointments</h2><div aria-live=polite>
+<div id=raw></div><div class=track><div class=bar id=before></div></div>
+<div id=checked></div><div class=track><div class=bar id=after></div></div>
+<span id=change></span></div><small> &nbsp; / &nbsp; SCALE 0–25%</small></article>
+<p>Twenty missed visits appeared twice in the export. Another 30 rows need review. The lower rate reflects which rows we count. It tells us nothing about a change in patient behaviour.</p></section>
+<section id=audit><small>01 &nbsp; / &nbsp; SQL • DATA QUALITY</small><h2>Trace a duplicate to its source</h2>
+<p>Of 1,220 rows, 1,170 passed. The other 50 include 20 repeats, 12 missing locations, 8 pending outcomes and 10 bookings made after the visit date.</p>
+<details open><summary>Follow booking B0038</summary><ol><li>Compare lines 38 and 1201. Both show West, booked 25 February, visit 18 March, missed.</li><li>Group matching fields with SQL. Number each copy in line order. Keep line 38 and set aside line 1201 without deleting it.</li><li>Check that 1,170 passing rows plus 50 exceptions match the original count. Check that the passing bookings are unique.</li></ol></details>
+<details><summary>Inspect the SQL</summary><pre>-- SQLite. One row per export line. Keep raw data intact.
+CREATE TEMP VIEW checks AS
+WITH ranked AS (
+ SELECT *, row_number() OVER (PARTITION BY booking,site,booked,visit,outcome ORDER BY line) AS copy_no
+ FROM raw
+)
+SELECT *,
+ CASE WHEN copy_no&gt;1 THEN &#x27;Q1 duplicate&#x27;
+      WHEN site IS NULL OR trim(site)=&#x27;&#x27; THEN &#x27;Q2 missing site&#x27;
+      WHEN outcome IS NULL OR outcome NOT IN (&#x27;Seen&#x27;,&#x27;Missed&#x27;,&#x27;Cancelled&#x27;) THEN &#x27;Q3 unknown outcome&#x27;
+      WHEN booked&gt;visit THEN &#x27;Q4 date order&#x27;
+      ELSE &#x27;Pass&#x27; END AS decision
+FROM ranked;
+
+CREATE TEMP VIEW exceptions AS
+SELECT line, booking, decision FROM checks WHERE decision &lt;&gt; &#x27;Pass&#x27;;
+
+CREATE TEMP VIEW rates AS
+WITH stages AS (
+ SELECT &#x27;Raw&#x27; AS stage,site,outcome FROM raw
+ UNION ALL
+ SELECT &#x27;Checked&#x27;,site,outcome FROM checks WHERE decision=&#x27;Pass&#x27;
+), counts AS (
+ SELECT stage,coalesce(nullif(site,&#x27;&#x27;),&#x27;Unknown&#x27;) AS clinic,
+ count(*) AS rows_n, sum(outcome=&#x27;Missed&#x27;) AS missed,
+ sum(outcome IN (&#x27;Seen&#x27;,&#x27;Missed&#x27;)) AS eligible
+ FROM stages GROUP BY stage,site
+ UNION ALL
+ SELECT stage,&#x27;All&#x27;,count(*),sum(outcome=&#x27;Missed&#x27;),sum(outcome IN (&#x27;Seen&#x27;,&#x27;Missed&#x27;))
+ FROM stages GROUP BY stage
+)
+SELECT *,round(100.0*missed/nullif(eligible,0),2) AS missed_pct FROM counts;
+</pre></details>
+<a href="exceptions.csv" download="exceptions.csv">exceptions.csv</a> · <a href="appointments.csv" download="appointments.csv">appointments.csv</a> · <a href="rates.csv" download="rates.csv">rates.csv</a> · <a href="audit.sql" download="audit.sql">audit.sql</a> · <a href="run.py" download="run.py">run.py</a></section>
+<section id=plan><small>02 &nbsp; / &nbsp; GOVERNANCE • DATA STEWARDSHIP</small><h2>Who can fix a missing clinic?</h2>
+<p>Booking B0001 has an outcome but no location. Assign it to scheduling, request the roster entry and retest after correction. Keep final approval on hold until the team can explain each exception.</p>
+<details><summary>Open the field register, issue log and AI review</summary><h3>Release decision • Q1 clinic reporting</h3><p>Decision for this simulation — Share provisional aggregates internally. Hold final sign-off pending review of 30 incomplete or inconsistent bookings and confirmation of 20 repeated lines. No patient information is used. All roles, deadlines and controls are illustrative.</p><h3>Field register</h3><table><tr><th>Field</th><th>Definition and format</th><th>Accountable role</th><th>Control</th></tr><tr><td>line</td><td>Unique integer within an export</td><td>Integration lead</td><td>Keep for tracing</td></tr><tr><td>booking</td><td>Fictional booking reference, B plus four digits</td><td>Scheduling lead</td><td>Expect one booking per visit. Escalate conflicting versions</td></tr><tr><td>site</td><td>Service location, North, South or West</td><td>Scheduling lead</td><td>Require a value. Reference-list validation is future work</td></tr><tr><td>booked</td><td>Date the booking was made, ISO date</td><td>Scheduling lead</td><td>Cannot follow visit</td></tr><tr><td>visit</td><td>Scheduled service date, ISO date</td><td>Scheduling lead</td><td>Defines reporting quarter</td></tr><tr><td>outcome</td><td>Seen, Missed or Cancelled</td><td>Operations lead</td><td>Pending needs review</td></tr><tr><td>missed_pct</td><td>100 × Missed / (Seen + Missed)</td><td>Reporting lead</td><td>Blank if no eligible visits</td></tr></table><h3>Lineage and permissions</h3><p>1. Scheduling exports appointments.csv. In a real workflow, restrict the original to authorised intake staff and keep a dated copy.</p><p>2. The analyst runs audit.sql against a controlled staging table. The first failing rule determines the queue. Rerun after correction to expose secondary issues.</p><p>3. Stewards receive only assigned exception references. They look up evidence in the source system and record the reason, reviewer, timestamp and before/after values in a restricted log.</p><p>4. Reporting receives checked aggregates only. The owner reconciles totals and approves a dated release. In rates.csv select one stage and either All or individual clinics to avoid double counting.</p><h3>Open queue and proposed response times</h3><table><tr><th>Rule</th><th>Lines</th><th>Responsible team</th><th>Action and evidence for closure</th></tr><tr><td>Q1</td><td>20</td><td>Integration team, same day</td><td>Compare export logs. Confirm a repeat and retain one copy. Escalate differing versions.</td></tr><tr><td>Q2</td><td>12</td><td>Scheduling, one working day</td><td>Verify location against the original roster. Never infer it from adjacent rows.</td></tr><tr><td>Q3</td><td>8</td><td>Operations, two working days</td><td>Obtain recorded attendance. Leave unresolved if evidence is missing.</td></tr><tr><td>Q4</td><td>10</td><td>Scheduling, one working day</td><td>Compare booking history with visit date. Investigate migration errors before changing either date.</td></tr></table><p>Escalate overdue issues to the operations lead. After source correction, rerun on a new export, check unique bookings and reconcile site totals. Require zero unexplained exceptions for final release.</p><h3>Example ticket • Q2 / B0001</h3><p>Line 1 records a missed visit on 22 February without a clinic. This affects both the site breakdown and overall denominator. Status open. Scheduling must confirm the site. Closure requires a corrected source entry, a passing retest and a reviewer’s approval. Do not mark the visit as cancelled to clear the error.</p><h3>AI use review</h3><p>Proposal — use an assistant to suggest a queue from a rule code. Keep deterministic routing for these four known rules. The mapping is simple and auditable. For any future pilot, limit inputs to synthetic issue descriptions, test incorrect and ambiguous cases, record model version and overrides, and require human approval. Stop the pilot if it invents a correction or exposes a restricted field. No model was deployed.</p></details></section>
+<section><small>03 &nbsp; / &nbsp; PERFORMANCE REPORTING</small><h2>Choose the right denominator</h2>
+<ol><li>Start with 1,170 passing rows. Remove 124 cancellations because those appointments were no longer expected to take place.</li><li>Divide 166 missed visits by 1,046 expected visits. The provisional rate is 15.87%.</li><li>Choose West in the <a href="#report">report</a>. It has 68 missed visits out of 353. Before recommending a change, check the missing locations and compare several quarters.</li></ol>
+<details><summary>Reproduce the results in Excel</summary><p>Open rates.csv. Filter stage to Checked and leave out the All row. Sum the missed and eligible columns separately. Divide the first total by the second and format as a percentage. Averaging the three percentages gives each clinic equal weight regardless of size.</p></details><p><a href="index.html#projects">Back to all projects</a></p></section>
+<footer>Ella Oprita · Independent portfolio built with AI assistance · Fictional records only</footer>
+<script>
+const data={All:[190,1088,166,1046],North:[52,355,49,348],South:[60,358,49,345],West:[75,363,68,353]};
+const el=id=>document.getElementById(id);
+function update(){
+const [a,b,c,d]=data[el('site').value],x=100*a/b,y=100*c/d;
+el('raw').textContent='Raw · '+a+' of '+b+' missed ('+x.toFixed(2)+'%)';
+el('checked').textContent='Checked · '+c+' of '+d+' missed ('+y.toFixed(2)+'%)';
+el('before').style.width=x*4+'%';el('after').style.width=y*4+'%';
+el('change').textContent=(x-y).toFixed(2)+' percentage points lower'}
+el('site').onchange=update;update()
+</script></html>
